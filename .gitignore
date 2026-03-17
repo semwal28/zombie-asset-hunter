@@ -1,0 +1,13 @@
+# Data and Models
+data/
+models/*.pt
+models/*.pth
+
+# Python Environment
+venv/
+__pycache__/
+*.py[cod]
+
+# Logs and OS files
+*.log
+.DS_Store
