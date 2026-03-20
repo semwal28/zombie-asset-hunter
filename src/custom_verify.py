@@ -1,31 +1,32 @@
 import torch
-import matplotlib.pyplot as plt
-from src.model import ZombieAutoencoder
+import numpy as np
 from src.data_loader import ZombieDataLoader
 
-# 1. Load Data & Model
-loader = ZombieDataLoader('C:\\Users\\semwa\\zombie-asset-hunter\\data\\zombie_test_data.csv', window_size=30)
+# Setup Data (using the same windowing)
+loader = ZombieDataLoader('C:\\Users\\semwa\\OneDrive\\Desktop\\zombie-asset-hunter\\data\\zombie_test_data.csv', window_size=30)
 df_scaled = loader.clean_and_scale()
 X = loader.create_sequences(df_scaled)
-X_tensor = torch.tensor(X, dtype=torch.float32)
+X_input = torch.tensor(X[:, :-1, :], dtype=torch.float32)
+y_actual = torch.tensor(X[:, -1, :], dtype=torch.float32)
 
-model = ZombieAutoencoder(seq_len=30, num_features=4)
-model.load_state_dict(torch.load('C:\\Users\\semwa\\zombie-asset-hunter\\models\\zombie_autoencoder.pth'))
+# Load the Predictor
+from src.train import ZombiePredictor # Import the new class
+model = ZombiePredictor(num_features=4)
+model.load_state_dict(torch.load('C:\\Users\\semwa\\OneDrive\\Desktop\\zombie-asset-hunter\\models\\zombie_hunter_v1.pth'))
 model.eval()
 
-# 2. Inference
 with torch.no_grad():
-    predictions = model(X_tensor)
-    mse = torch.mean((predictions - X_tensor)**2, dim=(1, 2)).numpy()
+    preds = model(X_input)
+    # Calculate error for the single predicted step
+    errors = torch.mean((preds - y_actual)**2, dim=1).numpy()
 
-# 3. Plotting the 'Confusion'
-plt.figure(figsize=(10, 5))
-plt.plot(mse, label='AI Confusion Score', color='red')
-plt.axvline(x=len(mse)//2, color='black', linestyle='--', label='Start of Zombie Data')
-plt.title("Zombie Detection: The 'Spike' means the AI is confused by Idleness")
-plt.ylabel("Error (Waste Score)")
-plt.legend()
-plt.savefig('detection_chart.png')
+# Calculate Z-Scores (Statistical Deviation)
+h_mean = np.mean(errors[:20])
+h_std = np.std(errors[:20])
+z_scores = (errors - h_mean) / (h_std + 1e-6)
 
-print(f"Healthy Avg Error: {mse[:20].mean():.6f}")
-print(f"Zombie Avg Error:  {mse[-20:].mean():.6f}")
+print(f"Healthy Error: {h_mean:.6f}")
+print(f"Zombie Statistical Deviation: {np.mean(z_scores[-20:]):.2f}x")
+
+if np.mean(z_scores[-20:]) > 1.0:
+    print("\n✅ SUCCESS: The Forecasting approach caught the Zombie!")

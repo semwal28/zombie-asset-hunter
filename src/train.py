@@ -5,57 +5,48 @@ from src.data_loader import ZombieDataLoader
 from src.model import ZombieAutoencoder
 import os
 
-# --- 1. DATA PREPARATION ---
-loader = ZombieDataLoader('C:\\Users\\semwa\\zombie-asset-hunter\\data\\cloud_dataset.csv', window_size=30)
+# 1. Setup Data
+loader = ZombieDataLoader('C:\\Users\\semwa\\OneDrive\\Desktop\\zombie-asset-hunter\\data\\cloud_dataset.csv', window_size=30)
 df_scaled = loader.clean_and_scale()
 X = loader.create_sequences(df_scaled)
 
-# Convert to Tensor
-X_tensor = torch.tensor(X, dtype=torch.float32)
+# Split X into Input (first 29 mins) and Target (the 30th min)
+X_input = torch.tensor(X[:, :-1, :], dtype=torch.float32)
+y_target = torch.tensor(X[:, -1, :], dtype=torch.float32)
 
-# NEW: Create a DataLoader to 'Shuffle' the data
-# This prevents the model from just memorizing the order of users
-dataset = TensorDataset(X_tensor, X_tensor) # Input is the same as Target for Autoencoder
-train_loader = DataLoader(dataset, batch_size=64, shuffle=True)
+train_loader = DataLoader(TensorDataset(X_input, y_target), batch_size=64, shuffle=True)
 
-# --- 2. INITIALIZE MODEL ---
-# Using num_features=4 (CPU, RAM, Disk, Network)
-model = ZombieAutoencoder(seq_len=30, num_features=4)
-criterion = nn.MSELoss()
+# 2. Update Model for Prediction
+# We add a small noise layer to prevent the model from getting 'lazy'
+class ZombiePredictor(nn.Module):
+    def __init__(self, num_features):
+        super(ZombiePredictor, self).__init__()
+        self.lstm = nn.LSTM(num_features, 64, batch_first=True, num_layers=2)
+        self.linear = nn.Linear(64, num_features)
+        
+    def forward(self, x):
+        # x shape: [Batch, 29, 4]
+        out, _ = self.lstm(x)
+        # Take the last time step's output
+        return self.linear(out[:, -1, :])
+
+model = ZombiePredictor(num_features=4)
 optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+criterion = nn.MSELoss()
 
-# NEW: Learning Rate Scheduler
-# This makes the 'Teacher' more precise as the training goes on
-scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=30, gamma=0.5)
-
-# --- 3. TRAINING LOOP ---
-epochs = 100 # Increased from 20 to 100 for better 'memory'
-print(f"Starting Deep Training on {len(X_tensor)} sequences...")
-
-for epoch in range(epochs):
+# 3. Train
+print("Starting Forecasting Training (Breaking the Simplicity Bias)...")
+for epoch in range(100):
     model.train()
-    total_loss = 0
-    
-    for batch_x, _ in train_loader:
+    for batch_x, batch_y in train_loader:
         optimizer.zero_grad()
-        output = model(batch_x)
-        # Penalize errors more heavily when the real value is low (Zombie-like)
-        weight = 1.0 / (batch_x + 0.1) # Higher weight for values near 0
-        loss = torch.mean(weight * (output - batch_x)**2)
+        # Add 1% 'Life' noise
+        batch_x = batch_x + torch.randn_like(batch_x) * 0.01
+        pred = model(batch_x)
+        loss = criterion(pred, batch_y)
         loss.backward()
         optimizer.step()
-        total_loss += loss.item()
-    
-    scheduler.step() # Update the learning rate
-    
-    if (epoch + 1) % 10 == 0:
-        avg_loss = total_loss / len(train_loader)
-        current_lr = optimizer.param_groups[0]['lr']
-        print(f'Epoch [{epoch+1}/{epochs}] | Loss: {avg_loss:.6f} | LR: {current_lr}')
+    if (epoch + 1) % 20 == 0:
+        print(f"Epoch {epoch+1} Complete")
 
-# --- 4. SAVE THE BRAIN ---
-if not os.path.exists('models'):
-    os.makedirs('models')
-    
-torch.save(model.state_dict(), 'C:\\Users\\semwa\\zombie-asset-hunter\\models\\zombie_autoencoder.pth')
-print("\nDeep Training Complete! Model saved to models/zombie_autoencoder.pth")
+torch.save(model.state_dict(), 'C:\\Users\\semwa\\OneDrive\\Desktop\\zombie-asset-hunter\\models\\zombie_hunter_v1.pth')
