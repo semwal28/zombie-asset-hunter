@@ -10,15 +10,19 @@ class ZombieDataLoader:
         self.features = ['CPU_Usage', 'Memory_Usage', 'Disk_IO', 'Network_IO']
 
     def clean_and_scale(self):
-        # Convert timestamp to datetime
-        self.df['Timestamp'] = pd.to_datetime(self.df['Timestamp'])
-        
-        # Sort by User and Time to ensure sequences are chronological
-        self.df = self.df.sort_values(['User_ID', 'Timestamp'])
-        
-        # Scale only the numerical metrics to range [0, 1]
-        self.df[self.features] = self.scaler.fit_transform(self.df[self.features])
-        return self.df
+         cols_to_drop = ['Timestamp']
+         existing_drops = [c for c in cols_to_drop if c in self.df.columns]
+         df = self.df.drop(columns=existing_drops)
+            
+            # Ensure we only scale the numeric columns we expect
+            # This prevents the KeyError if one metric is missing
+         target_cols = ['CPU_Usage', 'RAM_Usage', 'Disk_IO', 'Network_Traffic']
+         available_cols = [c for c in target_cols if c in df.columns]
+            
+            # Apply scaling
+         df[available_cols] = self.scaler.fit_transform(df[available_cols])
+            
+         return df
 
     def create_sequences(self, dataframe):
         """
